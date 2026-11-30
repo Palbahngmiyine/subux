@@ -827,11 +827,8 @@ a.jt-sidebar-link[aria-current='page'] {
   color: var(--sx-on-active-fill);
   font-weight: 600;
 }
-a.jt-sidebar-title-link { color: inherit; text-decoration: none; }
-a.jt-sidebar-title-link:hover, a.jt-sidebar-title-link[aria-current='page'] {
-  color: var(--sx-color-text);
-  text-decoration: underline;
-}
+a.jt-sidebar-title-link { color: var(--sx-color-link); text-decoration: none; }
+a.jt-sidebar-title-link:hover, a.jt-sidebar-title-link[aria-current='page'] { text-decoration: underline; }
 .jt-sidebar-sublist {
   margin-left: var(--sx-space-2);
   padding-left: var(--sx-space-1);
@@ -866,6 +863,7 @@ a.jt-sidebar-title-link:hover, a.jt-sidebar-title-link[aria-current='page'] {
 .jt-sidebar-summary:hover, .jt-sidebar-expander:hover {
   background-color: var(--sx-color-surface-muted);
   color: var(--sx-color-text);
+  box-shadow: inset 0 0 0 1px var(--sx-color-border);
 }
 .jt-sidebar-trail > .jt-sidebar-details > .jt-sidebar-summary, .jt-sidebar-trail > a.jt-sidebar-link:not(.active) {
   color: var(--sx-color-text);

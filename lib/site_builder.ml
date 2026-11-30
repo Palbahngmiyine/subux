@@ -366,7 +366,7 @@ let jt_runtime_script : Html.node =
   }
   // Content of a closed <details> may keep layout boxes, so client rects alone
   // do not tell whether a control can take focus. A summary stays visible.
-  const shown = el => el.getClientRects().length > 0 &&
+  const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible' &&
     !(el.tagName === 'SUMMARY' ? el.parentElement.parentElement : el).closest('details:not([open])');
   const sidebar = document.getElementById('jt-sidebar');
   const sidebarButton = document.getElementById('jt-sidebar-toggle');
@@ -920,13 +920,19 @@ let render_not_found_page ?stylesheet ~(config : site_config) () : string =
 let render_not_found ~config = render_not_found_page ~config ()
 
 (* 2. Docs_mode Navbar, Search Modal, Home & Documentation Page Renderers *)
+(* In Unified mode only these entries are rendered as documentation pages; the
+   rest are blog articles. *)
+let is_unified_doc (e : parsed_entry) =
+  e.meta.layout = Some Layout_doc || e.collection = "contents" || e.collection = "docs"
+
 let effective_sidebar (config : site_config) (all_docs : parsed_entry list) :
     sidebar_item list =
   all_docs
   |> List.filter (fun (e : parsed_entry) ->
          (not e.meta.draft)
          && Slug.to_string e.slug <> ""
-         && e.meta.layout <> Some Layout_home)
+         && e.meta.layout <> Some Layout_home
+         && (config.mode <> Unified_mode || is_unified_doc e))
   |> List.map (fun (e : parsed_entry) : Sidebar.doc ->
          { slug = e.slug; title = e.title; order = e.meta.order })
   |> Sidebar.resolve ~configured:config.sidebar ~auto:config.auto_sidebar
@@ -1438,8 +1444,7 @@ let compile_site ~(config : site_config) ~(tokens_json : string)
                     content = render_docs_home ~stylesheet:css_bundle ~config e;
                   }
               else if Slug.to_string e.slug = "" then None
-              else if e.meta.layout = Some Layout_doc || e.collection = "contents" || e.collection = "docs"
-              then
+              else if is_unified_doc e then
                 Some
                   {
                     out_path = out_path_of_slug e.slug;
