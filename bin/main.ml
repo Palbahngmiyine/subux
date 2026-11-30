@@ -209,40 +209,10 @@ let parse_config_json (base : site_config) (raw_json : string) :
               items
         | _ -> base.nav
       in
-      let sidebar =
+      let* sidebar =
         match List.assoc_opt "sidebar" fields with
-        | Some (Json_parser.Array groups) ->
-            List.filter_map
-              (function
-                | Json_parser.Object gf ->
-                    let g_text =
-                      match List.assoc_opt "text" gf with
-                      | Some (Json_parser.String s) -> s
-                      | _ -> "Section"
-                    in
-                    let g_items =
-                      match List.assoc_opt "items" gf with
-                      | Some (Json_parser.Array entries) ->
-                          List.filter_map
-                            (function
-                              | Json_parser.Object ef ->
-                                  begin match
-                                    ( List.assoc_opt "text" ef,
-                                      List.assoc_opt "link" ef )
-                                  with
-                                  | ( Some (Json_parser.String t),
-                                      Some (Json_parser.String l) ) ->
-                                      Some ({ text = t; link = l } : sidebar_entry)
-                                  | _ -> None
-                                  end
-                              | _ -> None)
-                            entries
-                      | _ -> []
-                    in
-                    Some ({ text = g_text; items = g_items } : sidebar_group)
-                | _ -> None)
-              groups
-        | _ -> base.sidebar
+        | Some value -> Sidebar.of_json value
+        | None -> Ok base.sidebar
       in
       let* head_links =
         match List.assoc_opt "headLinks" fields with

@@ -827,6 +827,58 @@ a.jt-sidebar-link[aria-current='page'] {
   color: var(--sx-on-active-fill);
   font-weight: 600;
 }
+a.jt-sidebar-title-link { color: var(--sx-color-link); text-decoration: none; }
+a.jt-sidebar-title-link:hover, a.jt-sidebar-title-link[aria-current='page'] { text-decoration: underline; }
+.jt-sidebar-sublist {
+  margin-left: var(--sx-space-2);
+  padding-left: var(--sx-space-1);
+  border-left: 1px solid var(--sx-color-border);
+}
+.jt-sidebar-category-linked { position: relative; }
+.jt-sidebar-category-linked > a.jt-sidebar-link { padding-right: var(--sx-size-touch-target-min); }
+.jt-sidebar-summary, .jt-sidebar-expander {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--sx-radius-md);
+  color: var(--sx-color-text-muted);
+}
+.jt-sidebar-summary::-webkit-details-marker, .jt-sidebar-expander::-webkit-details-marker { display: none; }
+.jt-sidebar-summary {
+  justify-content: space-between;
+  gap: var(--sx-space-1);
+  min-height: var(--sx-size-touch-target-min);
+  padding: var(--sx-space-1) var(--sx-space-2);
+  font-size: 0.9375rem;
+}
+.jt-sidebar-expander {
+  position: absolute;
+  top: 0;
+  right: 0;
+  justify-content: center;
+  width: var(--sx-size-touch-target-min);
+  height: var(--sx-size-touch-target-min);
+}
+.jt-sidebar-summary:hover, .jt-sidebar-expander:hover {
+  background-color: var(--sx-color-surface-muted);
+  color: var(--sx-color-text);
+  box-shadow: inset 0 0 0 1px var(--sx-color-border);
+}
+.jt-sidebar-trail > .jt-sidebar-details > .jt-sidebar-summary, .jt-sidebar-trail > a.jt-sidebar-link:not(.active) {
+  color: var(--sx-color-text);
+  font-weight: 600;
+}
+.jt-sidebar-caret {
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: none;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-25%%) rotate(45deg);
+  transition: transform var(--sx-duration-fast) var(--sx-easing-standard);
+}
+.jt-sidebar-details:not([open]) > summary .jt-sidebar-caret { transform: rotate(-45deg); }
 
 .jt-outline {
   font-size: 0.875rem;

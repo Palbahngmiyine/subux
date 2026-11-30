@@ -30,10 +30,23 @@ async (currentPage) => {
     await page.goto(`${origin}/contents/common-linux/`);
     await page.waitForFunction(() => document.documentElement.dataset.profileReady === 'true');
     const sidebar = page.getByRole('button', { name: 'Menu', exact: true });
+    // Known edges: a hidden link before the first real one, and a closed
+    // category whose links are not shown after the last one. Focus must start
+    // on the first real link and wrap between it and the closed category's toggle.
+    await page.evaluate(() => {
+      const aside = document.getElementById('jt-sidebar');
+      aside.querySelector('a[href]').dataset.testFirst = 'true';
+      aside.insertAdjacentHTML('afterbegin', '<a href="/hidden" style="visibility:hidden">Hidden</a>');
+      aside.insertAdjacentHTML('beforeend', '<details><summary data-test-last="true">Closed</summary><a href="/inside">Inside</a></details>');
+    });
     await sidebar.click();
-    const links = page.locator('#jt-sidebar a');
+    const first = page.locator('#jt-sidebar [data-test-first]');
+    const last = page.locator('#jt-sidebar [data-test-last]');
+    if (!await first.evaluate(el => el === document.activeElement)) throw new Error('Sidebar focus did not start on the first shown link');
     await page.keyboard.press('Shift+Tab');
-    if (!await links.last().evaluate(el => el === document.activeElement)) throw new Error('Sidebar focus escaped');
+    if (!await last.evaluate(el => el === document.activeElement)) throw new Error('Sidebar focus escaped');
+    await page.keyboard.press('Tab');
+    if (!await first.evaluate(el => el === document.activeElement)) throw new Error('Sidebar focus did not wrap forward');
     await page.keyboard.press('Escape');
     if (!await sidebar.evaluate(el => el === document.activeElement)) throw new Error('Sidebar focus not restored');
     await sidebar.click();
