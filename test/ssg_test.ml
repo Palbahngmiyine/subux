@@ -1523,6 +1523,202 @@ let test_lighthouse_tasks () =
   assert_true (String.length minified * 100 <= String.length css * 70) "102 >=30% inline CSS reduction";
   print_endline "PASS: Lighthouse task regressions"
 
+(* ==========================================================================
+   10. Nested sidebar: recursive subux.json categories and directory trees
+   ========================================================================== *)
+
+let find_from (haystack : string) (needle : string) (start : int) : int option =
+  let hlen = String.length haystack and nlen = String.length needle in
+  let rec loop i =
+    if i + nlen > hlen then None
+    else if String.sub haystack i nlen = needle then Some i
+    else loop (i + 1)
+  in
+  loop start
+
+let count_occurrences (haystack : string) (needle : string) : int =
+  let rec loop start n =
+    match find_from haystack needle start with
+    | Some i -> loop (i + String.length needle) (n + 1)
+    | None -> n
+  in
+  loop 0 0
+
+(* The document sidebar of a rendered page, from its opening tag to its end. *)
+let sidebar_of (page : string) (label : string) : string =
+  match find_from page "<aside id=\"jt-sidebar\"" 0 with
+  | None -> fail (label ^ ": page has no document sidebar")
+  | Some start -> (
+      match find_from page "</aside>" start with
+      | Some stop -> String.sub page start (stop - start)
+      | None -> fail (label ^ ": unterminated sidebar"))
+
+(* Whether the category whose summary names [name] is rendered open. A category
+   label is the text of a span inside its summary, so the nearest preceding
+   <details> tag belongs to that category. *)
+let category_open (sidebar : string) (name : string) (label : string) : bool =
+  match find_from sidebar (">" ^ name ^ "</span>") 0 with
+  | None -> fail (label ^ ": no collapsible category named " ^ name ^ "\n" ^ sidebar)
+  | Some at ->
+      let rec last_details from found =
+        match find_from sidebar "<details" from with
+        | Some i when i < at -> last_details (i + 1) (Some i)
+        | Some _ | None -> found
+      in
+      begin match last_details 0 None with
+      | None -> fail (label ^ ": category " ^ name ^ " is not inside <details>")
+      | Some i ->
+          let close = Option.get (find_from sidebar ">" i) in
+          let tag = String.sub sidebar i (close - i) in
+          count_occurrences tag " open" > 0
+      end
+
+let test_nested_sidebar () =
+  let tokens_json = In_channel.with_open_bin "../design/tokens.json" In_channel.input_all in
+  let doc rel_path raw_markdown : Site_builder.source_file =
+    { collection = ""; rel_path; raw_markdown }
+  in
+  let docs_sources =
+    [
+      doc "index.md" "---\nlayout: home\nhero:\n  name: \"Docs\"\n---\n";
+      doc "contents/intro.md" "---\ntitle: 소개\norder: 1\n---\n\n# 소개\n";
+      doc "contents/guide/index.md" "---\ntitle: 가이드\norder: 2\n---\n\n# 가이드\n";
+      doc "contents/guide/install.md" "---\ntitle: 설치\norder: 1\n---\n\n# 설치\n";
+      doc "contents/guide/advanced/tuning.md" "---\ntitle: 튜닝\n---\n\n# 튜닝\n";
+      doc "contents/solo/index.md" "---\ntitle: 단독\norder: 3\n---\n\n# 단독\n";
+      doc "contents/xss/index.md"
+        "---\ntitle: \"<img src=x onerror=alert(1)>\"\norder: 4\n---\n\n본문\n";
+      doc "contents/xss/child.md" "---\ntitle: 자식\n---\n\n# 자식\n";
+    ]
+  in
+  let page plan path =
+    match List.find_opt (fun (a : Site_builder.output_artifact) -> a.out_path = path)
+            plan.Site_builder.artifacts with
+    | Some a -> a.content
+    | None -> fail ("10 missing page " ^ path)
+  in
+  (* 10.1 A zero-configuration docs site builds its sidebar from directories. *)
+  begin match Site_builder.compile_site ~config:default_docs_config ~tokens_json docs_sources with
+  | Error e -> fail ("10.1 compile: " ^ error_to_string e)
+  | Ok plan ->
+      let tuning = sidebar_of (page plan "contents/guide/advanced/tuning/index.html") "10.1" in
+      assert_not_contains tuning "기본 가이드" "10.1 default config has no fixed sidebar links";
+      assert_true (category_open tuning "가이드" "10.1") "10.1 the active page's category is open";
+      assert_true (category_open tuning "advanced" "10.1")
+        "10.1 a directory without index.md is a category named after it";
+      assert_contains tuning "href=\"/contents/guide\""
+        "10.1 a directory index.md is its category link";
+      assert_contains tuning "href=\"/contents/guide/advanced/tuning\" class=\"jt-sidebar-link active\""
+        "10.1 the nested page is marked current";
+      let intro = sidebar_of (page plan "contents/intro/index.html") "10.2" in
+      assert_true (not (category_open intro "가이드" "10.2"))
+        "10.2 categories off the active path start closed";
+      assert_contains intro "href=\"/contents/solo\""
+        "10.3 a directory holding only index.md stays reachable";
+      assert_not_contains intro ">단독</span>"
+        "10.3 a directory holding only index.md is a link, not a category";
+      assert_not_contains intro "<img src=x" "10.4 a hostile category title is escaped";
+      assert_contains intro "&lt;img src=x" "10.4 the escaped title is still shown";
+      assert_contains (page plan "contents/intro/index.html") ".jt-sidebar-details:not([open])"
+        "10.5 critical CSS keeps the closed-category rule when every category is closed";
+      let install = page plan "contents/guide/install/index.html" in
+      assert_contains install "href=\"/contents/guide\" class=\"jt-pager-link prev\""
+        "10.6 pager goes depth-first: the category page precedes its first child";
+      assert_contains install "href=\"/contents/guide/advanced/tuning\" class=\"jt-pager-link next\""
+        "10.6 pager descends into nested categories"
+  end;
+  (* 10.7 Unified mode renders the same nested tree for documentation pages. *)
+  let unified_sources =
+    List.map (fun (s : Site_builder.source_file) -> { s with collection = "contents" })
+      (List.tl docs_sources)
+  in
+  begin match
+    Site_builder.compile_site ~config:{ default_blog_config with mode = Unified_mode }
+      ~tokens_json unified_sources
+  with
+  | Error e -> fail ("10.7 compile: " ^ error_to_string e)
+  | Ok plan ->
+      let tuning = sidebar_of (page plan "contents/guide/advanced/tuning/index.html") "10.7" in
+      assert_true (category_open tuning "advanced" "10.7") "10.7 unified docs nest by directory"
+  end;
+  (* 10.8 subux.json nests categories, embeds directory slices and rejects
+     malformed entries instead of dropping them. *)
+  let cli = Unix.realpath Sys.argv.(1) in
+  let tokens = Unix.realpath "../design/tokens.json" in
+  let root = Filename.temp_file "subux-sidebar-" "" in
+  Sys.remove root;
+  Unix.mkdir root 0o700;
+  let path rel = Filename.concat root rel in
+  let rec mkdir_p dir =
+    if not (Sys.file_exists dir) then (mkdir_p (Filename.dirname dir); Unix.mkdir dir 0o755)
+  in
+  let write rel content =
+    mkdir_p (Filename.dirname (path rel));
+    Out_channel.with_open_bin (path rel) (fun ch -> Out_channel.output_string ch content)
+  in
+  let read rel = In_channel.with_open_bin (path rel) In_channel.input_all in
+  let rec remove p =
+    match (Unix.lstat p).Unix.st_kind with
+    | Unix.S_DIR -> Array.iter (fun n -> remove (Filename.concat p n)) (Sys.readdir p); Unix.rmdir p
+    | _ -> Unix.unlink p
+  in
+  Fun.protect ~finally:(fun () -> remove root) (fun () ->
+    let build ?(cmd = "build") ~expect label =
+      let status, log = run_cli_bounded cli ~log:(path "output.log")
+          [ cmd; "-i"; path "site"; "-o"; path "out"; "--mode"; "docs"; "--tokens"; tokens ] in
+      assert_true (status = Some (Unix.WEXITED expect)) (label ^ "\n" ^ log);
+      log
+    in
+    List.iter (fun (rel, body) -> write ("site/" ^ rel) body)
+      [ ("index.md", "---\nlayout: home\n---\n");
+        ("contents/guide/index.md", "---\ntitle: Basics\n---\n\n# Basics\n");
+        ("contents/guide/install.md", "---\ntitle: Install\n---\n\n# Install\n");
+        ("contents/guide/deep/x.md", "---\ntitle: Deep\n---\n\n# Deep\n");
+        ("contents/ref.md", "---\ntitle: Ref\n---\n\n# Ref\n");
+        ("contents/api/a.md", "---\ntitle: Alpha\n---\n\n# Alpha\n");
+        ("contents/api/b/c.md", "---\ntitle: Gamma\n---\n\n# Gamma\n");
+        ("contents/extra.md", "---\ntitle: Extra\n---\n\n# Extra\n") ];
+    let config json = write "site/subux.json" json in
+    config {|{"baseUrl":"https://example.com","autoSidebar":true,"sidebar":[
+      {"text":"Guide","items":[
+        {"text":"Basics","link":"/contents/guide","items":[
+          {"text":"Install","link":"/contents/guide/install"},
+          {"text":"Evil leaf","link":"javascript:alert(1)"},
+          {"text":"Evil category","link":"javascript:alert(2)","items":[
+            {"text":"Deep","link":"/contents/guide/deep/x"}]}]},
+        {"text":"Open by config","collapsed":false,"items":[
+          {"text":"Ref","link":"/contents/ref"}]}]},
+      {"text":"API","items":[{"autogenerated":"api"}]}]}|};
+    ignore (build ~expect:0 "10.8 nested subux.json sidebar builds");
+    let install = sidebar_of (read "out/contents/guide/install/index.html") "10.8" in
+    assert_true (category_open install "Basics" "10.8") "10.8 an ancestor category is open";
+    assert_true (category_open install "Open by config" "10.8") "10.8 collapsed:false opens a category";
+    assert_true (not (category_open install "Evil category" "10.8"))
+      "10.8 categories default to closed below the top level";
+    assert_not_contains install "javascript:" "10.9 nested and category links pass Safe_url";
+    assert_true (count_occurrences install "href=\"/contents/guide/install\"" = 1)
+      "10.10 a page placed in a nested category is not repeated by autoSidebar";
+    assert_contains install "href=\"/contents/api/a\"" "10.11 autogenerated expands a directory";
+    assert_true (not (category_open install "b" "10.11"))
+      "10.11 autogenerated keeps subdirectories as closed categories";
+    assert_true (count_occurrences install "href=\"/contents/api/b/c\"" = 1)
+      "10.11 autogenerated pages are not repeated by autoSidebar";
+    assert_contains install "href=\"/contents/extra\"" "10.12 autoSidebar appends unplaced pages";
+    let ref_page = read "out/contents/ref/index.html" in
+    assert_contains ref_page "href=\"/contents/guide/deep/x\" class=\"jt-pager-link prev\""
+      "10.13 pager walks configured categories depth-first";
+    assert_contains ref_page "href=\"/contents/api/a\" class=\"jt-pager-link next\""
+      "10.13 pager continues into an autogenerated slice";
+    List.iter (fun (json, label) ->
+        config json;
+        assert_contains (build ~cmd:"check" ~expect:1 label) "sidebar" (label ^ " names the field"))
+      [ ({|{"sidebar":[{"text":"x","collapsed":"yes","items":[]}]}|}, "10.14 non-boolean collapsed");
+        ({|{"sidebar":[{"text":"x","items":[{"link":"/a"}]}]}|}, "10.14 entry without text");
+        ({|{"sidebar":[{"text":"x","items":"nope"}]}|}, "10.14 items that are not an array");
+        ({|{"sidebar":[{"text":"x"}]}|}, "10.14 entry with neither link nor items");
+        ({|{"sidebar":[{"autogenerated":"../outside"}]}|}, "10.14 autogenerated outside the docs") ]);
+  print_endline "PASS: Nested sidebar tests"
+
 let () =
   test_frontmatter ();
   test_markdown_rendering ();
@@ -1536,6 +1732,7 @@ let () =
   test_cli_bundled_tokens ();
   test_cli_public_dir ();
   test_cli_discovery_links ();
+  test_nested_sidebar ();
 
   test_lighthouse_tasks ();
   if Array.length Sys.argv <> 3 then fail "Expected CLI executable and tokens path";
