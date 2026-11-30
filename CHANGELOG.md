@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.4.0](https://github.com/Palbahngmiyine/subux/compare/v0.3.0...v0.4.0) (2026-11-30)
+
+
+### Features
+
+* 사이드바를 재귀 카테고리와 디렉터리 트리로 확장 ([3aef0b6](https://github.com/Palbahngmiyine/subux/commit/3aef0b6dccf0ae3d99426762353b0130619415d1))
+* 사이드바를 재귀 카테고리와 디렉터리 트리로 확장 ([f4e2a80](https://github.com/Palbahngmiyine/subux/commit/f4e2a800412b3626661b210891e3ea2dd0ccd887))
+
+
+### Bug Fixes
+
+* 같은 페이지 판정을 출력 주소 규칙에 맞추고 pager 자기 참조를 막음 ([930377e](https://github.com/Palbahngmiyine/subux/commit/930377e48d88d0ea3b2b546b7e72785655a81345))
+* 닫힌 카테고리 안의 링크를 드로어 포커스 순환에서 제외 ([7408617](https://github.com/Palbahngmiyine/subux/commit/740861729cc78d705c21a2bcfcf7973c8cb68b3d))
+* 리뷰 지적에 따라 슬라이스 중복·정렬·링크 비교·설정 검증 보완 ([3394efb](https://github.com/Palbahngmiyine/subux/commit/3394efb539c620e4a6d7aa58c7185f5d55ca2135))
+* 반복 링크의 pager 순환을 막고 문서 식별·드라이브 경로 판정을 좁힘 ([5aceacc](https://github.com/Palbahngmiyine/subux/commit/5aceaccdfad3b5425fbd3aa0f6108d92004ec029))
+* 파일 이름의 URL 구분 문자를 href에서 퍼센트 인코딩 ([b52f305](https://github.com/Palbahngmiyine/subux/commit/b52f3053ab17934de68d4d2cb608d4457b749bfa))
+* 파일 이름의 URL 구분 문자를 href에서 퍼센트 인코딩 ([66c9307](https://github.com/Palbahngmiyine/subux/commit/66c930793703b26117a97699e86b3ef1671c0b66))
+
+
+### Performance Improvements
+
+* 디렉터리 배치를 한 번의 정렬로 묶고 거부 경로 테스트 보강 ([ffd5543](https://github.com/Palbahngmiyine/subux/commit/ffd554369060840db743d8008b84b19601fa0e3a))
+
 ## [0.3.0](https://github.com/Palbahngmiyine/subux/compare/v0.2.0...v0.3.0) (2026-11-13)
 
 
