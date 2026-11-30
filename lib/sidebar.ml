@@ -94,38 +94,40 @@ let leaf (d : doc) = ((d.order, d.title), Sidebar_link { text = d.title; link = 
    directory. Documents directly in it are links; each subdirectory becomes a
    category whose page is the document named after it. *)
 let rec place (entries : (string list * doc) list) : sidebar_item list =
-  let heads =
-    List.fold_left
-      (fun acc (segments, _) ->
-        match segments with
-        | head :: _ when not (List.mem head acc) -> head :: acc
-        | _ -> acc)
-      [] entries
-    |> List.rev
-  in
   let here = List.filter_map (function [], d -> Some (leaf d) | _ -> None) entries in
-  let nodes =
-    List.concat_map
-      (fun head ->
-        let named = List.filter_map (function [ h ], d when h = head -> Some d | _ -> None) entries in
-        let below =
-          List.filter_map
-            (function h :: (_ :: _ as rest), d when h = head -> Some (rest, d) | _ -> None)
-            entries
-        in
-        match (below, named) with
-        | [], _ -> List.map leaf named
-        | _, page :: extra ->
-            ( (page.order, page.title),
-              Sidebar_category
-                { text = page.title; link = Some (Slug.to_href page.slug);
-                  collapsed = None; items = place below } )
-            :: List.map leaf extra
-        | _, [] ->
-            [ ((None, head), Sidebar_category { text = head; link = None; collapsed = None; items = place below }) ])
-      heads
+  (* One sort groups the entries of each subdirectory into a consecutive run,
+     so a level costs O(n log n) rather than a scan per subdirectory. *)
+  let nested =
+    List.filter_map (function head :: rest, d -> Some (head, (rest, d)) | [], _ -> None) entries
+    |> List.stable_sort (fun (a, _) (b, _) -> String.compare a b)
   in
-  List.stable_sort (fun (a, _) (b, _) -> compare_keys a b) (here @ nodes) |> List.map snd
+  let rec runs acc = function
+    | [] -> List.rev acc
+    | (head, _) :: _ as list ->
+        let rec split run = function
+          | (h, entry) :: rest when h = head -> split (entry :: run) rest
+          | rest -> (List.rev run, rest)
+        in
+        let run, rest = split [] list in
+        runs ((head, run) :: acc) rest
+  in
+  let node (head, run) =
+    let named = List.filter_map (function [], d -> Some d | _ -> None) run in
+    let below = List.filter (fun (rest, _) -> rest <> []) run in
+    match (below, named) with
+    | [], _ -> List.map leaf named
+    | _, page :: extra ->
+        ( (page.order, page.title),
+          Sidebar_category
+            { text = page.title; link = Some (Slug.to_href page.slug);
+              collapsed = None; items = place below } )
+        :: List.map leaf extra
+    | _, [] ->
+        [ ((None, head), Sidebar_category { text = head; link = None; collapsed = None; items = place below }) ]
+  in
+  List.stable_sort (fun (a, _) (b, _) -> compare_keys a b)
+    (here @ List.concat_map node (runs [] nested))
+  |> List.map snd
 
 let rec strip_prefix prefix segments =
   match (prefix, segments) with
@@ -163,7 +165,12 @@ let resolve ~configured ~auto docs =
     let expanded = expand docs configured in
     if not auto then expanded
     else
-      let placed = List.map (fun (_, link) -> normalize_href link) (reading_order expanded) in
+      let module Links = Set.Make (String) in
+      let placed =
+        Links.of_list (List.map (fun (_, link) -> normalize_href link) (reading_order expanded))
+      in
       expanded
       @ contents
-          (List.filter (fun (d : doc) -> not (List.mem (normalize_href (Slug.to_href d.slug)) placed)) docs)
+          (List.filter
+             (fun (d : doc) -> not (Links.mem (normalize_href (Slug.to_href d.slug)) placed))
+             docs)
