@@ -111,7 +111,22 @@ module Slug = struct
 
   let of_string s = strip_md_ext (strip_leading_slashes (normalize_slashes s))
   let to_string s = s
-  let to_href s = if s = "" || s = "index" then "/" else "/" ^ s
+  (* Bytes that end or change a URL path when written raw. *)
+  let escapes c = Char.code c < 0x20 || Char.code c = 0x7f || String.contains " \"#%<>?[\\]^`{|}" c
+
+  let encode_path s =
+    if not (String.exists escapes s) then s
+    else begin
+      let buf = Buffer.create (String.length s + 8) in
+      String.iter
+        (fun c ->
+          if escapes c then Buffer.add_string buf (Printf.sprintf "%%%02X" (Char.code c))
+          else Buffer.add_char buf c)
+        s;
+      Buffer.contents buf
+    end
+
+  let to_href s = if s = "" || s = "index" then "/" else "/" ^ encode_path s
   let equal = String.equal
   let compare = String.compare
 end

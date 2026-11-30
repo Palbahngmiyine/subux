@@ -54,7 +54,22 @@ module Slug : sig
   val of_key : base_folder:string -> string -> t
   val of_string : string -> t
   val to_string : t -> string
+  (** The slug as written in the file name, such as [contents/C#]. Output
+      paths use this form, so the page is written to [contents/C#/index.html]. *)
+
   val to_href : t -> string
+  (** The page's root-relative URL path: ["/"] for the home page, otherwise
+      ["/"] followed by the slug. ASCII control characters, space, the
+      double quote and [# % < > ? [ \ ] ^ ` { | }] are percent-encoded with
+      upper-case hex,
+      so a file named [C#.md] links to [/contents/C%23] rather than to a
+      fragment of [/contents/C]. Other bytes, including non-ASCII text, are
+      kept as written. The encoding is [encode_path]. *)
+
+  val encode_path : string -> string
+  (** Percent-encode the bytes [to_href] escapes and keep every other byte,
+      [/] included. *)
+
   val equal : t -> t -> bool
   val compare : t -> t -> int
 end
