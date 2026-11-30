@@ -17,7 +17,8 @@ val of_json : Json_parser.value -> (Domain.sidebar_item list, Domain.build_error
       directory inside the docs root (["."] for the root).
     [text] must be a non-empty string, [items] an array and [collapsed] a
     boolean on an entry with [items]. Any other shape, including unknown keys
-    and an empty, absolute or [..] directory, is a [Config_error] that names
+    and an empty or absolute directory or one holding [..], [\\] or [:], is a
+    [Config_error] that names
     the entry, such as [sidebar[0].items[2]]. *)
 
 val resolve :
@@ -42,5 +43,7 @@ val reading_order : Domain.sidebar_item list -> (string * string) list
 
 val normalize_href : string -> string
 (** The form used to decide that two hrefs name the same page: trimmed,
-    without query or fragment, and with a trailing slash (except the root) or
-    [.md] suffix removed. *)
+    without query or fragment, and with a trailing [/index.html], a trailing
+    slash (except the root) or a [.md] suffix removed. A document is compared
+    by its slug href with the same suffix rules, keeping any [#] or [?] that is
+    part of its file name. *)

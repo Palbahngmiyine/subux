@@ -939,12 +939,15 @@ let effective_sidebar (config : site_config) (all_docs : parsed_entry list) :
 
 let find_prev_next_from_sidebar (items : sidebar_item list)
     (current_href : string) : (string * string) option * (string * string) option =
+  (* A page the sidebar links twice, such as a category link with a fragment
+     and a child without one, must not be its own neighbour. *)
   let norm_cur = normalize_href_for_match current_href in
+  let elsewhere (_, link) = normalize_href_for_match link <> norm_cur in
   let rec loop prev = function
     | [] -> (None, None)
     | ((_, link) as item) :: rest ->
         if normalize_href_for_match link = norm_cur then
-          (prev, match rest with next :: _ -> Some next | [] -> None)
+          (prev, List.find_opt elsewhere rest)
         else loop (Some item) rest
   in
   loop None (Sidebar.reading_order items)
