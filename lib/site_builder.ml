@@ -939,18 +939,26 @@ let effective_sidebar (config : site_config) (all_docs : parsed_entry list) :
 
 let find_prev_next_from_sidebar (items : sidebar_item list)
     (current_href : string) : (string * string) option * (string * string) option =
-  (* A page the sidebar links twice, such as a category link with a fragment
-     and a child without one, must not be its own neighbour. *)
+  (* A page the sidebar links more than once keeps only its first place in the
+     reading order, so it is never its own neighbour and no pair of pages can
+     send the pager back and forth. *)
   let norm_cur = normalize_href_for_match current_href in
-  let elsewhere (_, link) = normalize_href_for_match link <> norm_cur in
+  let module Seen = Set.Make (String) in
+  let _, order =
+    List.fold_left
+      (fun (seen, acc) ((_, link) as item) ->
+        let page = normalize_href_for_match link in
+        if Seen.mem page seen then (seen, acc) else (Seen.add page seen, item :: acc))
+      (Seen.empty, []) (Sidebar.reading_order items)
+  in
   let rec loop prev = function
     | [] -> (None, None)
     | ((_, link) as item) :: rest ->
         if normalize_href_for_match link = norm_cur then
-          (prev, List.find_opt elsewhere rest)
+          (prev, match rest with next :: _ -> Some next | [] -> None)
         else loop (Some item) rest
   in
-  loop None (Sidebar.reading_order items)
+  loop None (List.rev order)
 
 let rec sidebar_holds_page norm_cur = function
   | Sidebar_link { link; _ } -> normalize_href_for_match link = norm_cur
