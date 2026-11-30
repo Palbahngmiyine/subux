@@ -364,6 +364,10 @@ let jt_runtime_script : Html.node =
     window.addEventListener('hashchange', closeMenu);
     matchMedia('(min-width: 960px)').addEventListener('change', closeMenu);
   }
+  // Content of a closed <details> may keep layout boxes, so client rects alone
+  // do not tell whether a control can take focus. A summary stays visible.
+  const shown = el => el.getClientRects().length > 0 &&
+    !(el.tagName === 'SUMMARY' ? el.parentElement.parentElement : el).closest('details:not([open])');
   const sidebar = document.getElementById('jt-sidebar');
   const sidebarButton = document.getElementById('jt-sidebar-toggle');
   const backdrop = document.getElementById('jt-sidebar-backdrop');
@@ -384,7 +388,7 @@ let jt_runtime_script : Html.node =
       sidebarButton.setAttribute('aria-expanded', 'true');
       backdrop.hidden = false;
       document.body.style.overflow = 'hidden';
-      const first = Array.from(sidebar.querySelectorAll('a[href], summary')).find(el => el.getClientRects().length);
+      const first = Array.from(sidebar.querySelectorAll('a[href], summary')).find(shown);
       if (first) first.focus();
     });
     backdrop.addEventListener('click', closeSidebar);
@@ -489,7 +493,7 @@ let jt_runtime_script : Html.node =
     } else if (event.key === 'Tab') {
       const activePanel = modal && !modal.hidden ? modal : sidebar && sidebar.dataset.open === 'true' ? sidebar : null;
       if (!activePanel) return;
-      const focusable = Array.from(activePanel.querySelectorAll('input, a[href], button, summary')).filter(el => el.getClientRects().length);
+      const focusable = Array.from(activePanel.querySelectorAll('input, a[href], button, summary')).filter(shown);
       const first = focusable[0], last = focusable[focusable.length - 1];
       if (!first) { event.preventDefault(); return; }
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
