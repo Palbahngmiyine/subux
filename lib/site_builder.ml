@@ -384,8 +384,8 @@ let jt_runtime_script : Html.node =
       sidebarButton.setAttribute('aria-expanded', 'true');
       backdrop.hidden = false;
       document.body.style.overflow = 'hidden';
-      const link = sidebar.querySelector('a');
-      if (link) link.focus();
+      const first = Array.from(sidebar.querySelectorAll('a[href], summary')).find(el => el.getClientRects().length);
+      if (first) first.focus();
     });
     backdrop.addEventListener('click', closeSidebar);
     matchMedia('(min-width: 960px)').addEventListener('change', () => closeSidebar(false));
@@ -489,7 +489,7 @@ let jt_runtime_script : Html.node =
     } else if (event.key === 'Tab') {
       const activePanel = modal && !modal.hidden ? modal : sidebar && sidebar.dataset.open === 'true' ? sidebar : null;
       if (!activePanel) return;
-      const focusable = Array.from(activePanel.querySelectorAll('input, a[href], button')).filter(el => el.getClientRects().length);
+      const focusable = Array.from(activePanel.querySelectorAll('input, a[href], button, summary')).filter(el => el.getClientRects().length);
       const first = focusable[0], last = focusable[focusable.length - 1];
       if (!first) { event.preventDefault(); return; }
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -498,13 +498,7 @@ let jt_runtime_script : Html.node =
   });
 })();|} ]
 
-let normalize_href_for_match (href : string) : string =
-  let s = String.trim href in
-  let len = String.length s in
-  if len > 1 && s.[len - 1] = '/' then String.sub s 0 (len - 1)
-  else if String.ends_with ~suffix:".md" s then
-    String.sub s 0 (len - 3)
-  else s
+let normalize_href_for_match = Sidebar.normalize_href
 
 
 let render_jt_navbar ?(current_href = "/") ?(has_sidebar = false) (config : site_config) : Html.node =
@@ -922,63 +916,107 @@ let render_not_found_page ?stylesheet ~(config : site_config) () : string =
 let render_not_found ~config = render_not_found_page ~config ()
 
 (* 2. Docs_mode Navbar, Search Modal, Home & Documentation Page Renderers *)
-let effective_sidebar_groups (config : site_config)
-    (all_docs : parsed_entry list) : sidebar_group list =
-  let doc_entries =
-    all_docs
-    |> List.filter (fun (e : parsed_entry) ->
-           (not e.meta.draft)
-           && Slug.to_string e.slug <> ""
-           && e.meta.layout <> Some Layout_home)
-    |> List.sort (fun a b ->
-           match (a.meta.order, b.meta.order) with
-           | Some oa, Some ob -> Int.compare oa ob
-           | Some _, None -> -1
-           | None, Some _ -> 1
-           | None, None -> String.compare a.title b.title)
-  in
-  let auto_items =
-    List.map
-      (fun (e : parsed_entry) : sidebar_entry ->
-        { text = e.title; link = Slug.to_href e.slug })
-      doc_entries
-  in
-  if config.sidebar = [] then
-    if auto_items = [] then [] else [ { text = "Contents"; items = auto_items } ]
-  else if not config.auto_sidebar then config.sidebar
-  else
-    let configured_links =
-      List.concat_map
-        (fun (g : sidebar_group) ->
-          List.map (fun (it : sidebar_entry) -> normalize_href_for_match it.link) g.items)
-        config.sidebar
-    in
-    let extra_items =
-      List.filter
-        (fun (it : sidebar_entry) ->
-          not (List.mem (normalize_href_for_match it.link) configured_links))
-        auto_items
-    in
-    if extra_items = [] then config.sidebar
-    else config.sidebar @ [ { text = "Contents"; items = extra_items } ]
+let effective_sidebar (config : site_config) (all_docs : parsed_entry list) :
+    sidebar_item list =
+  all_docs
+  |> List.filter (fun (e : parsed_entry) ->
+         (not e.meta.draft)
+         && Slug.to_string e.slug <> ""
+         && e.meta.layout <> Some Layout_home)
+  |> List.map (fun (e : parsed_entry) : Sidebar.doc ->
+         { slug = e.slug; title = e.title; order = e.meta.order })
+  |> Sidebar.resolve ~configured:config.sidebar ~auto:config.auto_sidebar
 
-let find_prev_next_from_sidebar (groups : sidebar_group list)
+let find_prev_next_from_sidebar (items : sidebar_item list)
     (current_href : string) : (string * string) option * (string * string) option =
-  let flat = List.concat_map (fun (g : sidebar_group) -> g.items) groups in
   let norm_cur = normalize_href_for_match current_href in
   let rec loop prev = function
     | [] -> (None, None)
-    | (item : sidebar_entry) :: rest ->
-        if normalize_href_for_match item.link = norm_cur then
-          let next =
-            match rest with
-            | nxt :: _ -> Some (nxt.text, nxt.link)
-            | [] -> None
-          in
-          (prev, next)
-        else loop (Some (item.text, item.link)) rest
+    | ((_, link) as item) :: rest ->
+        if normalize_href_for_match link = norm_cur then
+          (prev, match rest with next :: _ -> Some next | [] -> None)
+        else loop (Some item) rest
   in
-  loop None flat
+  loop None (Sidebar.reading_order items)
+
+let rec sidebar_holds_page norm_cur = function
+  | Sidebar_link { link; _ } -> normalize_href_for_match link = norm_cur
+  | Sidebar_category { link; items; _ } ->
+      Option.fold ~none:false ~some:(fun l -> normalize_href_for_match l = norm_cur) link
+      || List.exists (sidebar_holds_page norm_cur) items
+  | Sidebar_autogenerated _ -> false
+
+let sidebar_link_node ?(cls = "jt-sidebar-link") norm_cur ~text ~link =
+  let current = normalize_href_for_match link = norm_cur in
+  Html.el "a"
+    ~attrs:(("href", safe_href link) :: ("class", if current then cls ^ " active" else cls)
+            :: (if current then [ ("aria-current", "page") ] else []))
+    [ Html.txt text ]
+
+(* Items below the top level. A category is a <details> element, open when it
+   holds the current page or is configured open, so collapsing needs no script.
+   A linked category keeps its link as the row and moves the toggle into a
+   separate summary, because a link inside <summary> is nested interaction. *)
+let rec sidebar_list_items norm_cur items =
+  List.filter_map
+    (function
+      | Sidebar_link { text; link } -> Some (Html.el "li" [ sidebar_link_node norm_cur ~text ~link ])
+      | Sidebar_category { text; link; collapsed; items = children } as node ->
+          let on_path = sidebar_holds_page norm_cur node in
+          let caret = Html.el "span" ~attrs:[ ("class", "jt-sidebar-caret"); ("aria-hidden", "true") ] [] in
+          let row, summary =
+            match link with
+            | Some link ->
+                ( [ sidebar_link_node norm_cur ~text ~link ],
+                  Html.el "summary" ~attrs:[ ("class", "jt-sidebar-expander") ]
+                    [ Html.el "span" ~attrs:[ ("class", "sr-only") ] [ Html.txt text ]; caret ] )
+            | None ->
+                ( [],
+                  Html.el "summary" ~attrs:[ ("class", "jt-sidebar-summary") ]
+                    [ Html.el "span" [ Html.txt text ]; caret ] )
+          in
+          let classes =
+            String.concat " "
+              ("jt-sidebar-category"
+               :: (if link = None then [] else [ "jt-sidebar-category-linked" ])
+               @ if on_path then [ "jt-sidebar-trail" ] else [])
+          in
+          let open_attr = if on_path || collapsed = Some false then [ ("open", "") ] else [] in
+          Some
+            (Html.el "li" ~attrs:[ ("class", classes) ]
+               (row
+               @ [ Html.el "details" ~attrs:(("class", "jt-sidebar-details") :: open_attr)
+                     [ summary;
+                       Html.el "ul" ~attrs:[ ("class", "jt-sidebar-list jt-sidebar-sublist") ]
+                         (sidebar_list_items norm_cur children) ] ]))
+      | Sidebar_autogenerated _ -> None)
+    items
+
+(* Top-level categories are always-open section headings, as before nesting;
+   consecutive top-level links share one untitled group. *)
+let render_sidebar_groups norm_cur items =
+  let group children = Html.el "div" ~attrs:[ ("class", "jt-sidebar-group") ] children in
+  let list children = Html.el "ul" ~attrs:[ ("class", "jt-sidebar-list") ] children in
+  let flush pending acc =
+    if pending = [] then acc else group [ list (sidebar_list_items norm_cur (List.rev pending)) ] :: acc
+  in
+  let rec go pending acc = function
+    | [] -> List.rev (flush pending acc)
+    | (Sidebar_link _ as link) :: rest -> go (link :: pending) acc rest
+    | Sidebar_category { text; link; items; _ } :: rest ->
+        let title =
+          match link with
+          | None -> Html.txt text
+          | Some link -> sidebar_link_node ~cls:"jt-sidebar-title-link" norm_cur ~text ~link
+        in
+        let node =
+          group [ Html.el "p" ~attrs:[ ("class", "jt-sidebar-title") ] [ title ];
+                  list (sidebar_list_items norm_cur items) ]
+        in
+        go [] (node :: flush pending acc) rest
+    | Sidebar_autogenerated _ :: rest -> go pending acc rest
+  in
+  go [] [] items
 
 let render_docs_home ?stylesheet ~(config : site_config) (entry : parsed_entry) :
     string =
@@ -1086,41 +1124,12 @@ let render_docs_page ?stylesheet ~(config : site_config)
     ~(all_docs : parsed_entry list) (entry : parsed_entry) : string =
   let current_href = Slug.to_href entry.slug in
   let norm_cur = normalize_href_for_match current_href in
-  let groups = effective_sidebar_groups config all_docs in
+  let groups = effective_sidebar config all_docs in
   let sidebar_node =
     Html.el "aside"
       ~attrs:[ ("id", "jt-sidebar"); ("class", "jt-sidebar");
                ("data-ready", "false"); ("data-open", "false"); ("aria-label", "Sidebar Navigation") ]
-      (List.map
-         (fun (g : sidebar_group) ->
-           Html.el "div"
-             ~attrs:[ ("class", "jt-sidebar-group") ]
-             [
-               Html.el "p"
-                 ~attrs:[ ("class", "jt-sidebar-title") ]
-                 [ Html.txt g.text ];
-               Html.el "ul"
-                 ~attrs:[ ("class", "jt-sidebar-list") ]
-                 (List.map
-                    (fun (item : sidebar_entry) ->
-                      let is_active =
-                        normalize_href_for_match item.link = norm_cur
-                      in
-                      let attrs =
-                        if is_active then
-                          [
-                            ("href", safe_href item.link);
-                            ("class", "jt-sidebar-link active");
-                            ("aria-current", "page");
-                          ]
-                        else
-                          [ ("href", safe_href item.link); ("class", "jt-sidebar-link") ]
-                      in
-                      Html.el "li"
-                        [ Html.el "a" ~attrs [ Html.txt item.text ] ])
-                    g.items);
-             ])
-         groups)
+      (render_sidebar_groups norm_cur groups)
   in
   let outline_node =
     if entry.rendered.toc = [] then
