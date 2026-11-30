@@ -16,9 +16,29 @@ let normalize_path (s : string) : string =
   else if String.ends_with ~suffix:".md" s then String.sub s 0 (len - 3)
   else s
 
+(* Decode each valid [%XX]; a [%] without two hex digits stays as written. *)
+let percent_decode s =
+  let hex c =
+    match c with
+    | '0' .. '9' -> Some (Char.code c - 48)
+    | 'a' .. 'f' -> Some (Char.code c - 87)
+    | 'A' .. 'F' -> Some (Char.code c - 55)
+    | _ -> None
+  in
+  let len = String.length s in
+  let buf = Buffer.create len in
+  let rec go i =
+    if i < len then
+      match (s.[i], if i + 2 < len then (hex s.[i + 1], hex s.[i + 2]) else (None, None)) with
+      | '%', (Some h, Some l) -> Buffer.add_char buf (Char.chr ((h * 16) + l)); go (i + 3)
+      | c, _ -> Buffer.add_char buf c; go (i + 1)
+  in
+  go 0;
+  Buffer.contents buf
+
 let normalize_href (href : string) : string =
   let before c s = match String.index_opt s c with Some i -> String.sub s 0 i | None -> s in
-  normalize_path (before '?' (before '#' (String.trim href)))
+  normalize_path (Slug.encode_path (percent_decode (before '?' (before '#' (String.trim href)))))
 
 (* ---- Decoding ---------------------------------------------------------- *)
 

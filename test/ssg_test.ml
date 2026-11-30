@@ -1815,11 +1815,14 @@ let test_nested_sidebar () =
   (* 10.21 # in a file name is part of the page, not a fragment, so a C# page
      is still listed when only the C page is configured. *)
   let titles items = String.concat " | " (List.map fst (Sidebar.reading_order items)) in
-  assert_eq_str
-    (titles (Sidebar.resolve ~auto:true
-       ~configured:[ Sidebar_link { text = "C"; link = "/contents/C" } ]
-       [ sdoc "contents/C" "C"; sdoc "contents/C#" "C sharp" ]))
-    "C | C sharp" "10.21 a C# page is not mistaken for the C page";
+  let c_sharp =
+    Sidebar.resolve ~auto:true
+      ~configured:[ Sidebar_link { text = "C"; link = "/contents/C" } ]
+      [ sdoc "contents/C" "C"; sdoc "contents/C#" "C sharp" ]
+  in
+  assert_eq_str (titles c_sharp) "C | C sharp" "10.21 a C# page is not mistaken for the C page";
+  assert_eq_str (String.concat " " (List.map snd (Sidebar.reading_order c_sharp)))
+    "/contents/C /contents/C%23" "10.21 the C# page links to itself, not to the C page";
   (* 10.22 A page listed in two separate places is visited once. *)
   let spread =
     { default_docs_config with
@@ -1852,6 +1855,49 @@ let test_nested_sidebar () =
       | Error e -> fail ("10.24 a colon in a directory name is valid: " ^ error_to_string e))
   | Error e -> fail ("10.24 parse: " ^ error_to_string e)
   end;
+  (* 10.25 A file name holding URL delimiters is written to disk as is, and
+     every href to it escapes them, so the link opens that page. *)
+  let delimiters =
+    [ doc "index.md" "---\nlayout: home\n---\n";
+      doc "contents/C.md" "---\ntitle: C\norder: 1\n---\n\n# C\n";
+      doc "contents/C#.md" "---\ntitle: C sharp\norder: 2\n---\n\n# C#\n";
+      doc "contents/a?b.md" "---\ntitle: Query\norder: 3\n---\n\n# Q\n";
+      doc "contents/100%.md" "---\ntitle: Percent\norder: 4\n---\n\n# P\n";
+      doc "contents/my page.md" "---\ntitle: Space\norder: 5\n---\n\n# S\n";
+      doc "contents/설치.md" "---\ntitle: 설치\norder: 6\n---\n\n# 설치\n" ]
+  in
+  begin match Site_builder.compile_site ~config:default_docs_config ~tokens_json delimiters with
+  | Error e -> fail ("10.25 compile: " ^ error_to_string e)
+  | Ok plan ->
+      let sharp = page plan "contents/C#/index.html" in
+      List.iter
+        (fun (href, label) -> assert_contains sharp ("href=\"" ^ href ^ "\"") ("10.25 " ^ label))
+        [ ("/contents/C%23", "# is escaped");
+          ("/contents/a%3Fb", "? is escaped");
+          ("/contents/100%25", "% is escaped");
+          ("/contents/my%20page", "a space is escaped");
+          ("/contents/설치", "non-ASCII text stays readable") ];
+      assert_contains sharp "href=\"/contents/C%23\" class=\"jt-sidebar-link active\""
+        "10.25 the escaped page is still marked current";
+      assert_not_contains (page plan "contents/C/index.html")
+        "href=\"/contents/C%23\" class=\"jt-sidebar-link active\""
+        "10.25 the C page does not claim the C# page";
+      assert_contains (page plan "contents/C/index.html")
+        "href=\"/contents/C%23\" class=\"jt-pager-link next\""
+        "10.25 the pager links to the escaped page"
+  end;
+  (* 10.26 A configured link names a page whether or not it is percent-encoded,
+     so autoSidebar does not list that page a second time. *)
+  assert_eq_str
+    (titles (Sidebar.resolve ~auto:true
+       ~configured:
+         [ Sidebar_link { text = "Space"; link = "/contents/my page" };
+           Sidebar_link { text = "Sharp"; link = "/contents/C%23" };
+           Sidebar_link { text = "Install"; link = "/contents/%EC%84%A4%EC%B9%98" };
+           Sidebar_link { text = "Lower"; link = "/contents/a%3fb" } ]
+       [ sdoc "contents/my page" "Space page"; sdoc "contents/C#" "C sharp";
+         sdoc "contents/설치" "설치"; sdoc "contents/a?b" "Query" ]))
+    "Space | Sharp | Install | Lower" "10.26 raw and encoded links name the same page";
   print_endline "PASS: Nested sidebar tests"
 
 let () =

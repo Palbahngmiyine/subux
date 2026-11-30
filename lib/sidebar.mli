@@ -43,7 +43,9 @@ val reading_order : Domain.sidebar_item list -> (string * string) list
 
 val normalize_href : string -> string
 (** The form used to decide that two hrefs name the same page: trimmed,
-    without query or fragment, and with a trailing [/index.html], a trailing
-    slash (except the root) or a [.md] suffix removed. A document is compared
-    by its slug href exactly, keeping any [#], [?] or [index.html] that is
-    part of its file name. *)
+    without query or fragment, percent-encoded the way [Domain.Slug.to_href]
+    encodes (every valid [%XX] is decoded first, so [/a b] and [/a%20b]
+    agree, as do [%3f] and [%3F]), and with a trailing [/index.html], a
+    trailing slash (except the root) or a [.md] suffix removed. A document is
+    compared by its slug href exactly, keeping any [#], [?] or [index.html]
+    that is part of its file name. *)
